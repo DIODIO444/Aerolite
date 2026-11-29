@@ -11,6 +11,7 @@ import net.ccbluex.liquidbounce.utils.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.render.BlurUtils
 import net.ccbluex.liquidbounce.utils.render.RenderUtils
 import net.ccbluex.liquidbounce.value.FloatValue
+import net.ccbluex.liquidbounce.value.ListValue
 import net.ccbluex.liquidbounce.value.Value
 import kotlin.math.abs
 import kotlin.math.max
@@ -79,10 +80,20 @@ abstract class Element(
     protected val blurValue = FloatValue("Blur", 0f, 0f, 100f).displayable { info.blur }
 
     /**
+     * Blur style used by [blurValue]: "Normal" is the plain gaussian blur, "LiquidGlass" bends the
+     * blurred image at the border like a glass slab (refraction + dispersion + rim light).
+     */
+    protected val blurStyleValue = ListValue("Blur-Style", BlurUtils.BlurStyle.names, "Normal")
+        .displayable { info.blur && blurValue.get() > 0f }
+
+    /**
      * Get all values of element
      */
     open val values: List<Value<*>>
-        get() = ClassUtils.getValues(this.javaClass, this).toMutableList().also { it.add(blurValue) }
+        get() = ClassUtils.getValues(this.javaClass, this).toMutableList().also {
+            it.add(blurValue)
+            it.add(blurStyleValue)
+        }
 
     /**
      * Called when element created
@@ -152,7 +163,10 @@ abstract class Element(
         val width = abs(border!!.x2 - border!!.x)
         val height = abs(border!!.y2 - border!!.y)
 
-        BlurUtils.draw(posX * scale, posY * scale, width * scale, height * scale, blurRadius)
+        BlurUtils.blurArea(
+            posX * scale, posY * scale, (posX + width) * scale, (posY + height) * scale,
+            blurRadius, BlurUtils.BlurStyle.fromName(blurStyleValue.get())
+        )
     }
 
     protected fun blur(x: Float, y: Float, x2: Float, y2: Float) {
@@ -160,7 +174,13 @@ abstract class Element(
             return
         }
 
-        BlurUtils.draw((renderX + (x.coerceAtMost(x2))).toFloat() * scale, (renderY + (y.coerceAtMost(y2))).toFloat() * scale, abs(x2 - x) * scale, abs(y2 - y) * scale, blurValue.get())
+        val posX = (renderX + (x.coerceAtMost(x2))).toFloat() * scale
+        val posY = (renderY + (y.coerceAtMost(y2))).toFloat() * scale
+
+        BlurUtils.blurArea(
+            posX, posY, posX + abs(x2 - x) * scale, posY + abs(y2 - y) * scale,
+            blurValue.get(), BlurUtils.BlurStyle.fromName(blurStyleValue.get())
+        )
     }
 
     /**

@@ -14,92 +14,166 @@ import org.lwjgl.opengl.GL11
 import kotlin.math.ceil
 
 /**
- * Area blur (two directional blurArea passes).
+ * Area blur (two directional blurArea passes) with an optional "liquid glass" finish.
  *
  * Performance notes:
- *  - Only one ShaderGroup is created (lazily) and shared by every caller; the old implementation
- *    compiled the same "shaders/post/blurArea.json" pipeline twice and kept two full-resolution
- *    framebuffer sets alive, plus a third unused Framebuffer.
- *  - [blur] clips the two full screen passes with GL_SCISSOR_TEST to the blurred rectangle (plus
- *    the kernel radius). The passes only ever write inside that rectangle, so the generated image
- *    is identical while fragments outside of it are never shaded. A small HUD region now costs a
- *    fraction of a full screen blur instead of two full screen passes.
- *  - [draw], the old HUD/ClickGui entry point, never composited its result and is now a no-op.
+ *  - One ShaderGroup per [BlurStyle] is created lazily and shared by every caller; the old
+ *    implementation compiled the same "shaders/post/blurArea.json" pipeline twice and kept two
+ *    full-resolution framebuffer sets alive, plus a third unused Framebuffer.
+ *  - [blur] clips the passes with GL_SCISSOR_TEST to the blurred rectangle (plus the kernel
+ *    radius). The passes only ever write inside that rectangle, so the generated image is
+ *    identical while fragments outside of it are never shaded.
+ *  - [BlurStyle.LIQUID_GLASS] adds one more full-screen pass that bends the blurred image like a
+ *    glass slab (edge refraction, chromatic dispersion, fresnel rim); it is scissored the same way.
  */
 object BlurUtils : MinecraftInstance() {
 
-    private var shaderGroup: ShaderGroup? = null
-    private var resultBuffer: Framebuffer? = null
+    /**
+     * Visual style of the blurred region.
+     *
+     * [NORMAL] is the plain gaussian-ish blur, [LIQUID_GLASS] runs the blurred image through the
+     * `liquidGlass` shader, which refracts the border of the rectangle and adds a rim highlight.
+     */
+    enum class BlurStyle(val displayName: String, internal val pipeline: String, internal val output: String) {
+        NORMAL("Normal", "shaders/post/blurArea.json", "result"),
+        LIQUID_GLASS("LiquidGlass", "shaders/post/liquidGlass.json", "glass");
 
-    private var buffersCreated = false
-    private var lastFactor = -1
-    private var lastWidth = -1
-    private var lastHeight = -1
+        companion object {
+            /** All display names, for the `choices(...)` settings. */
+            @JvmStatic
+            val names: Array<String> get() = values().map { it.displayName }.toTypedArray()
 
-    private var lastX = Float.NaN
-    private var lastY = Float.NaN
-    private var lastW = Float.NaN
-    private var lastH = Float.NaN
-    private var lastStrength = Float.NaN
+            @JvmStatic
+            fun fromName(name: String?): BlurStyle =
+                values().firstOrNull { it.displayName.equals(name, ignoreCase = true) } ?: NORMAL
+        }
+    }
 
-    private fun obtainGroup(): ShaderGroup {
-        shaderGroup?.let { return it }
+    /** Default style; callers that expose their own setting pass it explicitly. */
+    @JvmField
+    var style: BlurStyle = BlurStyle.NORMAL
 
-        val created = ShaderGroup(
-            mc.textureManager, mc.resourceManager, mc.framebuffer,
-            ResourceLocation("shaders/post/blurArea.json")
-        )
+    private class Pipeline(val style: BlurStyle) {
+        var group: ShaderGroup? = null
+        var output: Framebuffer? = null
+        var buffersCreated = false
+        var lastFactor = -1
+        var lastWidth = -1
+        var lastHeight = -1
+        var lastX = Float.NaN
+        var lastY = Float.NaN
+        var lastW = Float.NaN
+        var lastH = Float.NaN
+        var lastStrength = Float.NaN
+        var lastRadius = Float.NaN
+    }
 
-        resultBuffer = created.getFramebufferRaw("result")
-        shaderGroup = created
+    private val pipelines = HashMap<BlurStyle, Pipeline>()
+
+    private fun pipelineFor(style: BlurStyle): Pipeline = pipelines.getOrPut(style) { Pipeline(style) }
+
+    private fun obtainGroup(pipeline: Pipeline): ShaderGroup? {
+        pipeline.group?.let { return it }
+
+        val created = try {
+            ShaderGroup(
+                mc.textureManager, mc.resourceManager, mc.framebuffer,
+                ResourceLocation(pipeline.style.pipeline)
+            )
+        } catch (throwable: Throwable) {
+            // A driver that refuses the extra glass pass must not take the whole frame down.
+            ClientUtils.LOGGER.error("Failed to initialise the ${pipeline.style.displayName} blur pipeline", throwable)
+            return null
+        }
+
+        pipeline.output = created.getFramebufferRaw(pipeline.style.output)
+        pipeline.group = created
         return created
     }
 
-    private fun ensureFramebuffers(group: ShaderGroup, scaleFactor: Int, width: Int, height: Int) {
-        if (buffersCreated && lastFactor == scaleFactor && lastWidth == width && lastHeight == height) {
+    private fun ensureFramebuffers(pipeline: Pipeline, scaleFactor: Int, width: Int, height: Int) {
+        if (pipeline.buffersCreated && pipeline.lastFactor == scaleFactor &&
+            pipeline.lastWidth == width && pipeline.lastHeight == height
+        ) {
+            return
+        }
+
+        val group = obtainGroup(pipeline)
+        if (group == null) {
+            pipeline.buffersCreated = false
             return
         }
 
         try {
             group.createBindFramebuffers(mc.displayWidth, mc.displayHeight)
-            buffersCreated = true
+            pipeline.output = group.getFramebufferRaw(pipeline.style.output)
+            pipeline.buffersCreated = pipeline.output != null
         } catch (throwable: Throwable) {
-            ClientUtils.LOGGER.error("Failed to create the blur framebuffers", throwable)
-            buffersCreated = false
+            ClientUtils.LOGGER.error("Failed to create the ${pipeline.style.displayName} blur framebuffers", throwable)
+            pipeline.buffersCreated = false
         }
 
-        lastFactor = scaleFactor
-        lastWidth = width
-        lastHeight = height
+        pipeline.lastFactor = scaleFactor
+        pipeline.lastWidth = width
+        pipeline.lastHeight = height
 
         // Recreated framebuffers need every uniform re-applied on the next call.
-        lastX = Float.NaN
-        lastStrength = Float.NaN
+        pipeline.lastX = Float.NaN
+        pipeline.lastStrength = Float.NaN
+        pipeline.lastRadius = Float.NaN
     }
 
     private fun setValues(
-        group: ShaderGroup, strength: Float, x: Float, y: Float, w: Float, h: Float,
-        width: Float, height: Float, force: Boolean = false
+        pipeline: Pipeline, strength: Float, x: Float, y: Float, w: Float, h: Float,
+        width: Float, height: Float, cornerRadius: Float, force: Boolean = false
     ) {
-        if (!force && strength == lastStrength && lastX == x && lastY == y && lastW == w && lastH == h) {
+        if (!force && strength == pipeline.lastStrength && pipeline.lastX == x && pipeline.lastY == y &&
+            pipeline.lastW == w && pipeline.lastH == h && pipeline.lastRadius == cornerRadius
+        ) {
             return
         }
 
-        lastStrength = strength
-        lastX = x
-        lastY = y
-        lastW = w
-        lastH = h
+        pipeline.lastStrength = strength
+        pipeline.lastX = x
+        pipeline.lastY = y
+        pipeline.lastW = w
+        pipeline.lastH = h
+        pipeline.lastRadius = cornerRadius
+
+        val group = pipeline.group ?: return
 
         for (i in 0..1) {
-            group.listShaders[i].shaderManager.getShaderUniform("Radius").set(strength)
-            group.listShaders[i].shaderManager.getShaderUniform("BlurXY")[x] = height - y - h
-            group.listShaders[i].shaderManager.getShaderUniform("BlurCoord")[w] = h
+            val manager = group.listShaders[i].shaderManager
+            manager.getShaderUniform("Radius").set(strength)
+            manager.getShaderUniform("BlurXY")[x] = height - y - h
+            manager.getShaderUniform("BlurCoord")[w] = h
+        }
+
+        if (pipeline.style == BlurStyle.LIQUID_GLASS) {
+            val manager = group.listShaders.getOrNull(2)?.shaderManager ?: return
+            val safeWidth = width.coerceAtLeast(1F)
+            val safeHeight = height.coerceAtLeast(1F)
+
+            // The glass pass works in "screen heights", so everything is normalised by the height.
+            manager.getShaderUniform("Rect").set(
+                x / safeWidth, (height - y - h) / safeHeight, w / safeWidth, h / safeHeight
+            )
+            manager.getShaderUniform("Aspect").set(safeWidth / safeHeight)
+            manager.getShaderUniform("Radius").set(cornerRadius / safeHeight)
+
+            // A thicker slab for a stronger blur: 18px base, 2px per blur radius step.
+            manager.getShaderUniform("Thickness").set((18F + strength * 2F) / safeHeight)
+            manager.getShaderUniform("Refract").set(1.5F)
+            manager.getShaderUniform("Dispersion").set(1F)
+            manager.getShaderUniform("Fresnel").set(0.65F)
         }
     }
 
-    fun sizeHasChanged(scaleFactor: Int, width: Int, height: Int): Boolean =
-        !buffersCreated || lastFactor != scaleFactor || lastWidth != width || lastHeight != height
+    fun sizeHasChanged(scaleFactor: Int, width: Int, height: Int): Boolean {
+        val pipeline = pipelineFor(style)
+        return !pipeline.buffersCreated || pipeline.lastFactor != scaleFactor ||
+                pipeline.lastWidth != width || pipeline.lastHeight != height
+    }
 
     /**
      * Restricts the blur passes to the given scaled rectangle plus the kernel footprint.
@@ -146,21 +220,14 @@ object BlurUtils : MinecraftInstance() {
     }
 
     /**
-     * Historically used by the HUD element borders and the ClickGui background.
+     * Blurs the given rectangle (square corners) and re-draws it, clipped by [triggerMethod].
      *
-     * The "blurArea" pipeline renders into its own `result` framebuffer; this entry point never
-     * composited that texture onto the screen (binding the main framebuffer right after
-     * [ShaderGroup.loadShaderGroup] does not display the result), so every call spent two full
-     * screen blur passes and produced nothing visible.
-     *
-     * The passes are therefore skipped: the visible frame stays exactly the same while the cost
-     * (every HUD element with blur enabled and every ClickGui frame, which has
-     * ClickGUI.backgroundBlur enabled by default) drops to zero.
-     *
-     * Use [blurArea] / [blurAreaRounded] when the blurred image should actually be displayed.
+     * Historically this entry point only ran the shader passes into the pipeline's own framebuffer
+     * and never composited them, so it was a no-op for a while. It now behaves like
+     * [blurAreaRounded] with a corner radius of zero, which is what the HUD elements expect.
      */
     fun draw(x: Float, y: Float, width: Float, height: Float, radius: Float) {
-        // Intentionally empty, see the KDoc above.
+        blurAreaRounded(x, y, x + width, y + height, 0F, radius, style)
     }
 
     /* ------------------------------------------------------------------ *
@@ -172,8 +239,10 @@ object BlurUtils : MinecraftInstance() {
     /**
      * Blurs the given rectangle and re-draws it, clipped by [triggerMethod].
      */
-    fun blur(posX: Float, posY: Float, posXEnd: Float, posYEnd: Float, blurStrength: Float,
-             displayClipMask: Boolean, triggerMethod: () -> Unit) {
+    private fun blur(
+        posX: Float, posY: Float, posXEnd: Float, posYEnd: Float, blurStrength: Float,
+        displayClipMask: Boolean, blurStyle: BlurStyle, cornerRadius: Float, triggerMethod: () -> Unit
+    ) {
         if (!OpenGlHelper.isFramebufferEnabled()) {
             return
         }
@@ -197,11 +266,21 @@ object BlurUtils : MinecraftInstance() {
         val width = sc.scaledWidth
         val height = sc.scaledHeight
 
-        val group = obtainGroup()
-        val result = resultBuffer ?: return
+        var pipeline = pipelineFor(blurStyle)
+        var group = obtainGroup(pipeline)
+        if (group == null) {
+            // Fall back to the plain blur when the glass pipeline is unavailable.
+            pipeline = pipelineFor(BlurStyle.NORMAL)
+            group = obtainGroup(pipeline) ?: return
+        }
 
-        ensureFramebuffers(group, scaleFactor, width, height)
-        setValues(group, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat())
+        ensureFramebuffers(pipeline, scaleFactor, width, height)
+        val result = pipeline.output ?: return
+        if (!pipeline.buffersCreated) {
+            return
+        }
+
+        setValues(pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(), cornerRadius)
 
         val scissor = beginScissor(x, y, x2 - x, y2 - y, sc, radius)
 
@@ -253,8 +332,9 @@ object BlurUtils : MinecraftInstance() {
     }
 
     /** Blurs a rectangular area (square corners). */
-    fun blurArea(x: Float, y: Float, x2: Float, y2: Float, blurStrength: Float) =
-        blur(x, y, x2, y2, blurStrength, false) {
+    @JvmOverloads
+    fun blurArea(x: Float, y: Float, x2: Float, y2: Float, blurStrength: Float, blurStyle: BlurStyle = style) =
+        blur(x, y, x2, y2, blurStrength, false, blurStyle, 0F) {
             GlStateManager.enableBlend()
             GlStateManager.disableTexture2D()
             GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
@@ -264,13 +344,16 @@ object BlurUtils : MinecraftInstance() {
         }
 
     /** Blurs a rounded rectangular area. */
-    fun blurAreaRounded(x: Float, y: Float, x2: Float, y2: Float, rad: Float, blurStrength: Float) =
-        blur(x, y, x2, y2, blurStrength, false) {
-            GlStateManager.enableBlend()
-            GlStateManager.disableTexture2D()
-            GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
-            RenderUtils.fastRoundedRect(x, y, x2, y2, rad)
-            GlStateManager.enableTexture2D()
-            GlStateManager.disableBlend()
-        }
+    @JvmOverloads
+    fun blurAreaRounded(
+        x: Float, y: Float, x2: Float, y2: Float, rad: Float, blurStrength: Float,
+        blurStyle: BlurStyle = style
+    ) = blur(x, y, x2, y2, blurStrength, false, blurStyle, rad) {
+        GlStateManager.enableBlend()
+        GlStateManager.disableTexture2D()
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
+        RenderUtils.fastRoundedRect(x, y, x2, y2, rad)
+        GlStateManager.enableTexture2D()
+        GlStateManager.disableBlend()
+    }
 }

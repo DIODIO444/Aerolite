@@ -62,6 +62,8 @@ class ScoreboardElement(
     // (0.0) always overwrote the boolean and the checkbox reset to false on every restart.
     private val blurValue2 = BoolValue("Background-Blur", true)
     private val blurStrength = FloatValue("Blur-Strength", 0F, 0F, 30F).displayable { blurValue2.get() }
+    private val blurStyle2 = ListValue("Background-Blur-Style", BlurUtils.BlurStyle.names, "Normal")
+        .displayable { blurValue2.get() }
 
 
     private val rectValue = BoolValue("Rect", false)
@@ -187,19 +189,20 @@ class ScoreboardElement(
                 GL11.glPopMatrix()
             }
             if (blurValue2.get()) {
+                val blurStyle = BlurUtils.BlurStyle.fromName(blurStyle2.get())
                 GL11.glPushMatrix()
                 GL11.glTranslated(-renderX, -renderY, 0.0)
                 if (bgRoundedValue.get())
                     BlurUtils.blurAreaRounded(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        roundStrength.get(), blurStrength.get()
+                        roundStrength.get(), blurStrength.get(), blurStyle
                     )
                 else
                     BlurUtils.blurArea(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        blurStrength.get()
+                        blurStrength.get(), blurStyle
                     )
                 GL11.glPopMatrix()
             }

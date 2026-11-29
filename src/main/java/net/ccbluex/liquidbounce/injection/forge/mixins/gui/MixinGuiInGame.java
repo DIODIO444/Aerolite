@@ -295,10 +295,10 @@ public abstract class MixinGuiInGame extends Gui {
         tryBlendFuncSeparate(770, 771, 1, 0);
 
         if (hud.isHotbarBlur()) {
-            // BlurUtils.draw() only runs the shader passes into its own "result" framebuffer and
-            // never composites them back, so nothing was ever visible. blurArea() is the complete
-            // implementation (stencil mask + composite) that the scoreboard and TabGUI already use.
-            BlurUtils.INSTANCE.blurArea(middle - 91F, bottom - 22F, middle + 91F, (float) bottom, 8F);
+            // blurArea() runs the complete pipeline (stencil mask + composite) that the scoreboard
+            // and TabGUI already use. The style comes from the BetterHotbar-Blur-Style setting.
+            BlurUtils.INSTANCE.blurArea(middle - 91F, bottom - 22F, middle + 91F, (float) bottom, 8F,
+                    BlurUtils.BlurStyle.fromName(hud.getBetterHotbarBlurStyle()));
 
             // Stencil.dispose() turns blending off again; restore what the hotbar expects.
             color(1F, 1F, 1F, 1F);
