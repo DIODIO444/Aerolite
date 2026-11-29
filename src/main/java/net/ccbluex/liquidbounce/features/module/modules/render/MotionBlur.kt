@@ -5,6 +5,7 @@ import net.ccbluex.liquidbounce.event.UpdateEvent
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui
+import net.minecraft.client.renderer.OpenGlHelper
 import net.minecraft.util.ResourceLocation
 
 object MotionBlur : Module("MotionBlur", Category.RENDER) {
@@ -41,6 +42,12 @@ object MotionBlur : Module("MotionBlur", Category.RENDER) {
     }
 
     private fun applyShader() {
+        // EntityRenderer#loadShader is a no-op without framebuffers, but it would still allocate
+        // a ShaderGroup; skip the work entirely when the FBO path is unavailable.
+        if (!OpenGlHelper.isFramebufferEnabled()) {
+            return
+        }
+
         val mode = modeValue.get()
         if (mode == loadedMode) {
             return
