@@ -19,6 +19,7 @@
         { "name": "Radius",     "type": "float",     "count": 1,  "values": [ 0.0 ] },
         { "name": "Thickness",  "type": "float",     "count": 1,  "values": [ 0.08 ] },
         { "name": "Refract",    "type": "float",     "count": 1,  "values": [ 1.5 ] },
+        { "name": "Refraction", "type": "float",     "count": 1,  "values": [ 1.0 ] },
         { "name": "Dispersion", "type": "float",     "count": 1,  "values": [ 1.0 ] },
         { "name": "Fresnel",    "type": "float",     "count": 1,  "values": [ 0.65 ] },
         { "name": "Tint",       "type": "float",     "count": 4,  "values": [ 1.0, 1.0, 1.0, 0.06 ] }

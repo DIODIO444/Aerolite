@@ -79,6 +79,11 @@ object HUD : Module("HUD", Category.RENDER, gameDetecting = false, defaultState 
         customHotbar && hotbarStyle == "Aerolite" && betterHotbarBlur
     }
 
+    /** Refraction strength of the glass hotbar, in percent. */
+    val betterHotbarRefract by float("BetterHotbar-Refract", 100F, 0F..300F) {
+        customHotbar && hotbarStyle == "Aerolite" && betterHotbarBlur && betterHotbarBlurStyle == "LiquidGlass"
+    }
+
     val smoothHotbarSlot by boolean("SmoothHotbarSlot", true) { customHotbar }
 
     val roundedHotbarRadius by float("RoundedHotbar-Radius", 3F, 0F..5F) { customHotbar }

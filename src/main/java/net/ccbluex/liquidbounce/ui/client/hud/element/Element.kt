@@ -87,12 +87,27 @@ abstract class Element(
         .displayable { info.blur && blurValue.get() > 0f }
 
     /**
+     * How strongly the glass border bends the image, in percent. Only shown for the LiquidGlass
+     * style; 0% gives a flat, non-refracting slab.
+     */
+    protected val blurRefractValue = FloatValue("Blur-Refract", 100f, 0f, 300f)
+        .displayable { info.blur && blurValue.get() > 0f && usesLiquidGlass() }
+
+    private fun usesLiquidGlass() =
+        blurStyleValue.get().equals(BlurUtils.BlurStyle.LIQUID_GLASS.displayName, ignoreCase = true)
+
+    /** Refraction multiplier handed to [BlurUtils]. */
+    protected val blurRefraction: Float
+        get() = blurRefractValue.get() / 100f
+
+    /**
      * Get all values of element
      */
     open val values: List<Value<*>>
         get() = ClassUtils.getValues(this.javaClass, this).toMutableList().also {
             it.add(blurValue)
             it.add(blurStyleValue)
+            it.add(blurRefractValue)
         }
 
     /**
@@ -165,7 +180,7 @@ abstract class Element(
 
         BlurUtils.blurArea(
             posX * scale, posY * scale, (posX + width) * scale, (posY + height) * scale,
-            blurRadius, BlurUtils.BlurStyle.fromName(blurStyleValue.get())
+            blurRadius, BlurUtils.BlurStyle.fromName(blurStyleValue.get()), blurRefraction
         )
     }
 
@@ -179,7 +194,7 @@ abstract class Element(
 
         BlurUtils.blurArea(
             posX, posY, posX + abs(x2 - x) * scale, posY + abs(y2 - y) * scale,
-            blurValue.get(), BlurUtils.BlurStyle.fromName(blurStyleValue.get())
+            blurValue.get(), BlurUtils.BlurStyle.fromName(blurStyleValue.get()), blurRefraction
         )
     }
 

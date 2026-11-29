@@ -64,6 +64,8 @@ class ScoreboardElement(
     private val blurStrength = FloatValue("Blur-Strength", 0F, 0F, 30F).displayable { blurValue2.get() }
     private val blurStyle2 = ListValue("Background-Blur-Style", BlurUtils.BlurStyle.names, "Normal")
         .displayable { blurValue2.get() }
+    private val blurRefract2 = FloatValue("Background-Blur-Refract", 100F, 0F, 300F)
+        .displayable { blurValue2.get() && blurStyle2.get().equals("LiquidGlass", true) }
 
 
     private val rectValue = BoolValue("Rect", false)
@@ -190,19 +192,20 @@ class ScoreboardElement(
             }
             if (blurValue2.get()) {
                 val blurStyle = BlurUtils.BlurStyle.fromName(blurStyle2.get())
+                val refraction = blurRefract2.get() / 100F
                 GL11.glPushMatrix()
                 GL11.glTranslated(-renderX, -renderY, 0.0)
                 if (bgRoundedValue.get())
                     BlurUtils.blurAreaRounded(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        roundStrength.get(), blurStrength.get(), blurStyle
+                        roundStrength.get(), blurStrength.get(), blurStyle, refraction
                     )
                 else
                     BlurUtils.blurArea(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        blurStrength.get(), blurStyle
+                        blurStrength.get(), blurStyle, refraction
                     )
                 GL11.glPopMatrix()
             }

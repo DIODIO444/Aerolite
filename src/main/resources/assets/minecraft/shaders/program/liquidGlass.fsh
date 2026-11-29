@@ -20,6 +20,7 @@ uniform float Aspect;     // width / height of the framebuffer
 uniform float Radius;     // corner radius, in screen heights
 uniform float Thickness;  // glass thickness, in screen heights
 uniform float Refract;    // refraction index
+uniform float Refraction; // refraction strength multiplier (0 = flat glass)
 uniform float Dispersion; // chromatic dispersion strength
 uniform float Fresnel;    // rim light strength
 uniform vec4  Tint;       // rgba tint
@@ -64,7 +65,7 @@ void main() {
     float thetaT = asin(clamp(sin(thetaI) / max(Refract, 1.0), -1.0, 1.0));
     float edgeFactor = inside < thickness ? clamp(-tan(thetaT - thetaI), 0.0, 4.0) : 0.0;
 
-    vec2 offset = -n * edgeFactor * 0.08;
+    vec2 offset = -n * edgeFactor * 0.08 * Refraction;
 
     // Chromatic dispersion: R and B are sampled slightly further/closer than G.
     vec3 glass;

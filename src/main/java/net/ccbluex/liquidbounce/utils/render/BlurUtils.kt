@@ -66,6 +66,7 @@ object BlurUtils : MinecraftInstance() {
         var lastH = Float.NaN
         var lastStrength = Float.NaN
         var lastRadius = Float.NaN
+        var lastRefraction = Float.NaN
     }
 
     private val pipelines = HashMap<BlurStyle, Pipeline>()
@@ -121,14 +122,16 @@ object BlurUtils : MinecraftInstance() {
         pipeline.lastX = Float.NaN
         pipeline.lastStrength = Float.NaN
         pipeline.lastRadius = Float.NaN
+        pipeline.lastRefraction = Float.NaN
     }
 
     private fun setValues(
         pipeline: Pipeline, strength: Float, x: Float, y: Float, w: Float, h: Float,
-        width: Float, height: Float, cornerRadius: Float, force: Boolean = false
+        width: Float, height: Float, cornerRadius: Float, refraction: Float, force: Boolean = false
     ) {
         if (!force && strength == pipeline.lastStrength && pipeline.lastX == x && pipeline.lastY == y &&
-            pipeline.lastW == w && pipeline.lastH == h && pipeline.lastRadius == cornerRadius
+            pipeline.lastW == w && pipeline.lastH == h && pipeline.lastRadius == cornerRadius &&
+            pipeline.lastRefraction == refraction
         ) {
             return
         }
@@ -139,6 +142,7 @@ object BlurUtils : MinecraftInstance() {
         pipeline.lastW = w
         pipeline.lastH = h
         pipeline.lastRadius = cornerRadius
+        pipeline.lastRefraction = refraction
 
         val group = pipeline.group ?: return
 
@@ -164,6 +168,7 @@ object BlurUtils : MinecraftInstance() {
             // A thicker slab for a stronger blur: 18px base, 2px per blur radius step.
             manager.getShaderUniform("Thickness").set((18F + strength * 2F) / safeHeight)
             manager.getShaderUniform("Refract").set(1.5F)
+            manager.getShaderUniform("Refraction").set(refraction.coerceIn(0F, 3F))
             manager.getShaderUniform("Dispersion").set(1F)
             manager.getShaderUniform("Fresnel").set(0.65F)
         }
@@ -241,7 +246,8 @@ object BlurUtils : MinecraftInstance() {
      */
     private fun blur(
         posX: Float, posY: Float, posXEnd: Float, posYEnd: Float, blurStrength: Float,
-        displayClipMask: Boolean, blurStyle: BlurStyle, cornerRadius: Float, triggerMethod: () -> Unit
+        displayClipMask: Boolean, blurStyle: BlurStyle, cornerRadius: Float, refraction: Float,
+        triggerMethod: () -> Unit
     ) {
         if (!OpenGlHelper.isFramebufferEnabled()) {
             return
@@ -280,7 +286,7 @@ object BlurUtils : MinecraftInstance() {
             return
         }
 
-        setValues(pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(), cornerRadius)
+        setValues(pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(), cornerRadius, refraction)
 
         val scissor = beginScissor(x, y, x2 - x, y2 - y, sc, radius)
 
@@ -333,8 +339,11 @@ object BlurUtils : MinecraftInstance() {
 
     /** Blurs a rectangular area (square corners). */
     @JvmOverloads
-    fun blurArea(x: Float, y: Float, x2: Float, y2: Float, blurStrength: Float, blurStyle: BlurStyle = style) =
-        blur(x, y, x2, y2, blurStrength, false, blurStyle, 0F) {
+    fun blurArea(
+        x: Float, y: Float, x2: Float, y2: Float, blurStrength: Float,
+        blurStyle: BlurStyle = style, refraction: Float = 1F
+    ) =
+        blur(x, y, x2, y2, blurStrength, false, blurStyle, 0F, refraction) {
             GlStateManager.enableBlend()
             GlStateManager.disableTexture2D()
             GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
@@ -347,8 +356,8 @@ object BlurUtils : MinecraftInstance() {
     @JvmOverloads
     fun blurAreaRounded(
         x: Float, y: Float, x2: Float, y2: Float, rad: Float, blurStrength: Float,
-        blurStyle: BlurStyle = style
-    ) = blur(x, y, x2, y2, blurStrength, false, blurStyle, rad) {
+        blurStyle: BlurStyle = style, refraction: Float = 1F
+    ) = blur(x, y, x2, y2, blurStrength, false, blurStyle, rad, refraction) {
         GlStateManager.enableBlend()
         GlStateManager.disableTexture2D()
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
