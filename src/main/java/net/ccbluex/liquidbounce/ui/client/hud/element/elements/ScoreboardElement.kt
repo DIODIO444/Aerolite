@@ -57,7 +57,10 @@ class ScoreboardElement(
     /** See Arraylist: disabled until the full-screen shadow pass is fixed. */
     private val shaderShadowEnabled = true
     private val shadowStrength = FloatValue("Shadow-Strength", 0F, 0F, 30F).displayable{ shadowShaderValue.get() }
-    private val blurValue2 = BoolValue("Blur", true)
+    // NOTE: this used to be named "Blur" as well, which collided with Element's generic float
+    // value of the same name. HudConfig writes both values into the same JSON object, so the float
+    // (0.0) always overwrote the boolean and the checkbox reset to false on every restart.
+    private val blurValue2 = BoolValue("Background-Blur", true)
     private val blurStrength = FloatValue("Blur-Strength", 0F, 0F, 30F).displayable { blurValue2.get() }
 
 

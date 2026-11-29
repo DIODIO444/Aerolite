@@ -96,6 +96,11 @@ class HudConfig(file: File) : FileConfig(file) {
     override fun saveConfig() {
         val jsonArray = jsonArray {
             for (element in LiquidBounce.hud.elements) {
+                // Values are keyed by name, so two values with the same name in one element would
+                // silently overwrite each other (that is how the Scoreboard "Blur" checkbox used to
+                // be reset by the generic element "Blur" slider).
+                val usedNames = HashSet<String>()
+
                 +json {
                     "Type" to element.name
                     "X" to element.x
@@ -105,6 +110,12 @@ class HudConfig(file: File) : FileConfig(file) {
                     "VerticalFacing" to element.side.vertical.sideName
 
                     element.values.forEach {
+                        if (!usedNames.add(it.name)) {
+                            ClientUtils.LOGGER.warn(
+                                "[HUD] Element '${element.name}' has duplicate value name '${it.name}'; the later value overwrites the earlier one in hud.json."
+                            )
+                        }
+
                         it.name to it.toJson()
                     }
                 }
