@@ -296,9 +296,9 @@ public abstract class MixinGuiInGame extends Gui {
 
         if (hud.isHotbarBlur()) {
             // blurArea() runs the complete pipeline (stencil mask + composite) that the scoreboard
-            // and TabGUI already use. The style comes from the BetterHotbar-Blur-Style setting.
+            // and TabGUI already use. BetterHotbar-LiquidGlass switches it to the glass shader.
             BlurUtils.INSTANCE.blurArea(middle - 91F, bottom - 22F, middle + 91F, (float) bottom, 8F,
-                    BlurUtils.BlurStyle.fromName(hud.getBetterHotbarBlurStyle()),
+                    hud.getBetterHotbarLiquidGlass() ? BlurUtils.BlurStyle.LIQUID_GLASS : BlurUtils.BlurStyle.NORMAL,
                     hud.getBetterHotbarRefract() / 100F);
 
             // Stencil.dispose() turns blending off again; restore what the hotbar expects.

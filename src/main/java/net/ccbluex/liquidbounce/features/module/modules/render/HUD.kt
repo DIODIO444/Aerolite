@@ -74,14 +74,14 @@ object HUD : Module("HUD", Category.RENDER, gameDetecting = false, defaultState 
         customHotbar && hotbarStyle == "Aerolite"
     }
 
-    /** "Normal" keeps the plain blur, "LiquidGlass" refracts the strip like a glass slab. */
-    val betterHotbarBlurStyle by choices("BetterHotbar-Blur-Style", arrayOf("Normal", "LiquidGlass"), "Normal") {
+    /** Turns the hotbar strip into a refracting glass slab instead of a plain blur. */
+    val betterHotbarLiquidGlass by boolean("BetterHotbar-LiquidGlass", false) {
         customHotbar && hotbarStyle == "Aerolite" && betterHotbarBlur
     }
 
     /** Refraction strength of the glass hotbar, in percent. */
     val betterHotbarRefract by float("BetterHotbar-Refract", 100F, 0F..300F) {
-        customHotbar && hotbarStyle == "Aerolite" && betterHotbarBlur && betterHotbarBlurStyle == "LiquidGlass"
+        customHotbar && hotbarStyle == "Aerolite" && betterHotbarBlur && betterHotbarLiquidGlass
     }
 
     val smoothHotbarSlot by boolean("SmoothHotbarSlot", true) { customHotbar }
