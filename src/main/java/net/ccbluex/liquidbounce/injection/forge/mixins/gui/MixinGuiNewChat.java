@@ -7,6 +7,7 @@ package net.ccbluex.liquidbounce.injection.forge.mixins.gui;
 
 import net.ccbluex.liquidbounce.features.module.modules.render.HUD;
 import net.ccbluex.liquidbounce.ui.font.Fonts;
+import net.ccbluex.liquidbounce.ui.font.GameFontRenderer;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiNewChat;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,7 +24,13 @@ public abstract class MixinGuiNewChat {
 
     @Redirect(method = "drawChat", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/FontRenderer;drawStringWithShadow(Ljava/lang/String;FFI)I"))
     private int injectFontChatB(FontRenderer instance, String text, float x, float y, int color) {
-        return HUD.INSTANCE.shouldModifyChatFont() ? Fonts.fontSemibold40.drawStringWithShadow(text, x, y, color) : instance.drawStringWithShadow(text, x, y, color);
+        if (!HUD.INSTANCE.shouldModifyChatFont()) {
+            return instance.drawStringWithShadow(text, x, y, color);
+        }
+
+        // The vanilla chat box is nine pixels tall; GameFontRenderer draws its text 2.5px higher
+        // than the y it is given, which pushed the glyphs above the background strip.
+        return Fonts.fontSemibold40.drawStringWithShadow(text, x, y + GameFontRenderer.TEXT_BASELINE_FIX, color);
     }
 
     @Redirect(method = "getChatComponent", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/FontRenderer;getStringWidth(Ljava/lang/String;)I"))
