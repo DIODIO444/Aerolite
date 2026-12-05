@@ -111,6 +111,14 @@ void main() {
         return;
     }
 
+    // Plain blur: nothing to refract, tint or light, so skip the whole glass model. This is the
+    // path used by every "Normal" style caller and costs a single texture fetch.
+    if (Refraction <= 0.001 && Dispersion <= 0.001 && BgColor.a <= 0.001 &&
+        EdgeHighlight <= 0.001 && Specular <= 0.001 && Fresnel <= 0.001) {
+        gl_FragColor = vec4(texture2D(DiffuseSampler, texCoord).rgb, mask * clamp(Alpha, 0.0, 1.0));
+        return;
+    }
+
     float inside = -sdf;
     float edge = smoothstep(8.0, 0.0, inside);
     float zRadius = max(Thickness, 1.0);
