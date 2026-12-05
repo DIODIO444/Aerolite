@@ -24,18 +24,18 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 import kotlin.math.pow
 
-object WaterMark : Module("WaterMark", Category.RENDER) {
+object WaterMark : Module("Watermark", Category.RENDER) {
 
-    private val clientName by text("ClientName", "Aerolite")
-    private val animationSpeed by float("AnimationSpeed", 0.45F, 0.05F..1F)
-    private val customIP by boolean("customIP", false)
-    private val ip by text("IP", "aerolite.dev") { customIP }
-    private val red by int("Red", 255, 0..255)
-    private val green by int("Green", 255, 0..255)
-    private val blue by int("Blue", 255, 0..255)
+    private val clientName by text("Client-Name", "Aerolite")
+    private val animationSpeed by float("Animation-Speed", 0.45F, 0.05F..1F)
+    private val customIP by boolean("Custom-IP", false)
+    private val ip by text("Server-IP", "aerolite.dev") { customIP }
+    private val red by int("Text-Red", 255, 0..255)
+    private val green by int("Text-Green", 255, 0..255)
+    private val blue by int("Text-Blue", 255, 0..255)
     private val shadow by boolean("Shadow", false)
-    private val shadowStrength by int("ShadowStrength", 1, 1..2) { shadow }
-    private val backgroundAlpha by int("BackGroundAlpha", 160, 0..255)
+    private val shadowStrength by int("Shadow-Strength", 1, 1..2) { shadow }
+    private val backgroundAlpha by int("Background-Alpha", 160, 0..255)
     private val buttonColor by color("Button-Color", Color(20, 150, 180, 255))
     private val moduleNotify by boolean("Notification", true)
 

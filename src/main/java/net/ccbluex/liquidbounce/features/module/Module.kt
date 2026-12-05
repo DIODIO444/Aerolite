@@ -210,13 +210,9 @@ open class Module @JvmOverloads constructor(
                         Notification(title, description, severityType = state.second)
                     )
 
-                    // Lyasim-style toggle notification shown inside the WaterMark pill.
+                    // Reuse this client's translated notification text inside the watermark pill.
                     if (WaterMark.state) {
-                        WaterMark.showToggleNotification(
-                            "Module Toggled",
-                            "${getName()} has been ${if (value) "§aEnabled" else "§cDisabled"}§f!",
-                            value, 930L, getName()
-                        )
+                        WaterMark.showToggleNotification(title, description, value, 930L, getName())
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
