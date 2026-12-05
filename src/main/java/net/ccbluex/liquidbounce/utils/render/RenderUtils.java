@@ -365,9 +365,8 @@ public final class RenderUtils extends MinecraftInstance {
      * Rounded rectangle whose border is actually antialiased.
      *
      * [fastRoundedRect] draws a polygon, and GL rasterizes polygons without coverage antialiasing,
-     * so the corners come out as stair steps. Here the body is filled and the exact same path is
-     * stroked with {@code GL_LINE_SMOOTH}, which feathers the border pixels and hides the hard
-     * polygon edge underneath.
+     * so the corners come out as stair steps. Two faint, slightly larger copies of the shape are
+     * drawn first to feather the border — unlike {@code GL_LINE_SMOOTH} this works on every driver.
      */
     public static void aaRoundedRect(float paramXStart, float paramYStart, float paramXEnd, float paramYEnd,
                                      float radius, int color) {
@@ -382,34 +381,19 @@ public final class RenderUtils extends MinecraftInstance {
         float yEnd = Math.max(paramYStart, paramYEnd);
         float r = Math.min(radius, Math.min(xEnd - xStart, yEnd - yStart) * 0.5F);
 
+        int baseAlpha = (color >>> 24) & 0xFF;
+        if (baseAlpha > 0) {
+            GlStateManager.enableBlend();
+            GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+
+            for (int i = 2; i >= 1; i--) {
+                int alpha = (int) (baseAlpha * (i == 2 ? 0.18F : 0.42F));
+                fastRoundedRect(xStart - i, yStart - i, xEnd + i, yEnd + i, r + i,
+                        (alpha << 24) | (color & 0xFFFFFF));
+            }
+        }
+
         fastRoundedRect(xStart, yStart, xEnd, yEnd, r, color);
-
-        double x1 = xStart + r;
-        double y1 = yStart + r;
-        double x2 = xEnd - r;
-        double y2 = yEnd - r;
-
-        glColor(color);
-        GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
-        glEnable(GL_LINE_SMOOTH);
-        glHint(GL_LINE_SMOOTH_HINT, GL_NICEST);
-        glLineWidth(1.5F);
-
-        glBegin(GL_LINE_LOOP);
-
-        double degree = Math.PI / 180;
-        for (double i = 0; i <= 90; i += 1)
-            glVertex2d(x2 + Math.sin(i * degree) * r, y2 + Math.cos(i * degree) * r);
-        for (double i = 90; i <= 180; i += 1)
-            glVertex2d(x2 + Math.sin(i * degree) * r, y1 + Math.cos(i * degree) * r);
-        for (double i = 180; i <= 270; i += 1)
-            glVertex2d(x1 + Math.sin(i * degree) * r, y1 + Math.cos(i * degree) * r);
-        for (double i = 270; i <= 360; i += 1)
-            glVertex2d(x1 + Math.sin(i * degree) * r, y2 + Math.cos(i * degree) * r);
-
-        glEnd();
-        glDisable(GL_LINE_SMOOTH);
     }
 
     public static void drawExhiEnchants(ItemStack stack, float x, float y) {

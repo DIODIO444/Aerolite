@@ -62,8 +62,9 @@ vec3 applyGlassLighting(vec3 color, float sdf, float edge, float depth,
 
     float fres = pow(1.0 - abs(normal.z), 4.0) * Fresnel;
 
-    // Thin bright line right at the border.
-    float innerStroke = smoothstep(-2.5, -1.5, sdf) * (1.0 - smoothstep(-1.0, 0.0, sdf));
+    // Thin bright line right at the border. It has to span a few pixels: a one pixel band along a
+    // 45 degree corner has no antialiasing of its own and reads as a dotted, jagged line.
+    float innerStroke = smoothstep(-4.0, -3.0, sdf) * (1.0 - smoothstep(-1.5, 0.0, sdf));
     innerStroke *= (0.4 + 0.6 * topBias);
 
     float rim = edge * EdgeHighlight * 0.22 * (0.5 + 0.5 * topBias);
