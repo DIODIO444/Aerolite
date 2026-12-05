@@ -5,8 +5,12 @@
  *
  * Only fragments inside the rectangle stored in BlurXY/BlurCoord (pixels, origin bottom-left)
  * are blurred; everything else is copied straight through, which keeps the two passes cheap for
- * small HUD regions. The rectangle used to be compared in half-scaled units, so it only lined up
- * with the requested area when the GUI scale happened to be 2.
+ * small HUD regions.
+ *
+ * The kernel samples two texels per fetch: a tap placed half a texel off centre is resolved by
+ * the hardware's bilinear filter into the pair it sits between, so a radius of N needs N/2 fetches
+ * per side instead of N. Weights are evaluated at the pair centre, which is within half a texel of
+ * both taps and indistinguishable once the result is blended.
  */
 
 uniform sampler2D DiffuseSampler;
@@ -36,15 +40,25 @@ void main() {
     }
 
     float radius = max(Radius, 1.0);
-    float radiusMultiplier = 1.0 / radius;
+    vec2 step = vec2(oneTexel.x, oneTexel.y) * BlurDir;
 
-    vec4 sum = vec4(0.0);
-    float divisor = 0.0;
+    // Centre tap.
+    vec4 sum = texture2D(DiffuseSampler, texCoord);
+    float divisor = 1.0;
 
-    for (float x = -radius; x <= radius; x += 1.0) {
-        float weight = SCurve(1.0 - (abs(x) * radiusMultiplier));
-        sum += texture2D(DiffuseSampler, texCoord + vec2(x * oneTexel.x, x * oneTexel.y) * BlurDir) * weight;
-        divisor += weight;
+    int taps = int(ceil(radius * 0.5));
+
+    for (int i = 1; i <= taps; i++) {
+        // Centre of the texel pair (2i-1, 2i); bilinear resolves both in one fetch.
+        float offset = float(i) * 2.0 - 0.5;
+        if (offset > radius) {
+            break;
+        }
+
+        float weight = SCurve(1.0 - (offset / radius));
+        sum += texture2D(DiffuseSampler, texCoord + step * offset) * weight;
+        sum += texture2D(DiffuseSampler, texCoord - step * offset) * weight;
+        divisor += weight * 2.0;
     }
 
     gl_FragColor = vec4(sum.rgb / max(divisor, 0.0001), 1.0);

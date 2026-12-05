@@ -317,11 +317,17 @@ object BlurUtils : MinecraftInstance() {
             return
         }
 
+        val sc = scaled()
+
+        // Fully off-screen widgets would only cost three passes for nothing.
+        if (x2 < 0F || y2 < 0F || x > sc.scaledWidth || y > sc.scaledHeight) {
+            return
+        }
+
         // blurArea.fsh divides by Radius (1.0 / radius). With radius == 0 that is Infinity, the
         // SCurve weight becomes NaN and the whole region is written as NaN -> pure black.
         val radius = if (blurStrength <= 0F) 8F else blurStrength.coerceIn(1F, 30F)
 
-        val sc = scaled()
         val scaleFactor = sc.scaleFactor
         val width = sc.scaledWidth
         val height = sc.scaledHeight
