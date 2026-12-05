@@ -145,13 +145,19 @@ class ScoreboardElement(
             val maxHeight = scoreCollection.size * fontRenderer.FONT_HEIGHT
             val l1 = -maxWidth - 3 - if (rectValue.get()) 3 else 0
 
+            // Rounded corners eat into the panel, so the padding has to grow with the radius or
+            // the first/last characters end up sitting on the curve.
+            val corner = if (bgRoundedValue.get()) roundStrength.get() else 0F
+            val textInset = corner * 0.6F
+            val panelInset = corner * 0.5F
+
             // One single set of bounds for shadow / blur / background, so the three passes can
             // never drift apart (the blur used to be 10px narrower on LEFT side and the panel
             // edge did not line up with the score column).
-            val bgLeft = l1.toFloat() - 2F
-            val bgRight = 5F
-            val bgTop = if (rectValue.get()) -3F else -2F
-            val bgBottom = (maxHeight + fontRenderer.FONT_HEIGHT).toFloat()
+            val bgLeft = l1.toFloat() - 2F - panelInset
+            val bgRight = 5F + panelInset
+            val bgTop = (if (rectValue.get()) -3F else -2F) - panelInset * 0.5F
+            val bgBottom = (maxHeight + fontRenderer.FONT_HEIGHT).toFloat() + panelInset * 0.5F
 
             if (rainbowBarValue.get()) {
                 Gui.drawRect(l1 - 2, -3, 5, -2, ColorUtils.rainbow().rgb)
@@ -253,11 +259,11 @@ class ScoreboardElement(
                     listColor = ColorUtils.rainbow().rgb
                 }
 
-                fontRenderer.drawString(name, l1.toFloat(), height.toFloat(), listColor, shadowValue.get())
+                fontRenderer.drawString(name, l1 + textInset, height.toFloat(), listColor, shadowValue.get())
                 if (!noPointValue.get()) {
                     fontRenderer.drawString(
                         scorePoints,
-                        (width - fontRenderer.getStringWidth(scorePoints)).toFloat(),
+                        (width - fontRenderer.getStringWidth(scorePoints) - textInset).toFloat(),
                         height.toFloat(),
                         textColor,
                         shadowValue.get()
@@ -307,10 +313,10 @@ class ScoreboardElement(
                 Stencil.dispose()
 
             return Border(
-                -maxWidth.toFloat() - 5 - if (rectValue.get()) 3 else 0,
-                -2F,
-                5F,
-                maxHeight.toFloat() + fontRenderer.FONT_HEIGHT
+                bgLeft,
+                bgTop,
+                bgRight,
+                bgBottom
             )
         }
         else return Border(0f,0f,0f,0f)
