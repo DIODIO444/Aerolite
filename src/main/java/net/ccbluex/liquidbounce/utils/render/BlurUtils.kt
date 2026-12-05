@@ -151,7 +151,8 @@ object BlurUtils : MinecraftInstance() {
         // rectangle (edge refraction), so its blur region is padded to keep sharp, unblurred
         // pixels from bleeding into the glass.
         val pad = if (pipeline.style == BlurStyle.LIQUID_GLASS) {
-            (height * 0.12F + strength * 2F).coerceAtMost(height * 0.25F)
+            // The bevel refraction reaches ~17px at 100% strength, so a little margin is enough.
+            (height * 0.05F + strength * 1.5F).coerceAtMost(height * 0.12F)
         } else {
             0F
         }
@@ -170,22 +171,22 @@ object BlurUtils : MinecraftInstance() {
 
         if (pipeline.style == BlurStyle.LIQUID_GLASS) {
             val manager = group.listShaders.getOrNull(2)?.shaderManager ?: return
-            val safeWidth = width.coerceAtLeast(1F)
-            val safeHeight = height.coerceAtLeast(1F)
 
-            // The glass pass works in "screen heights", so everything is normalised by the height.
-            manager.getShaderUniform("Rect").set(
-                x / safeWidth, (height - y - h) / safeHeight, w / safeWidth, h / safeHeight
+            // The glass pass works in framebuffer pixels, like the blur passes.
+            manager.getShaderUniform("Rect").set(x * factor, (height - y - h) * factor, w * factor, h * factor)
+            manager.getShaderUniform("Radius").set(cornerRadius * factor)
+
+            // Same rule as the reference: a bevel of 22% of the short side, clamped to 4..18px.
+            manager.getShaderUniform("Thickness").set(
+                (minOf(w, h) * 0.22F).coerceIn(4F, 18F) * factor
             )
-            manager.getShaderUniform("Aspect").set(safeWidth / safeHeight)
-            manager.getShaderUniform("Radius").set(cornerRadius / safeHeight)
-
-            // A thicker slab for a stronger blur: 18px base, 2px per blur radius step.
-            manager.getShaderUniform("Thickness").set((18F + strength * 2F) / safeHeight)
             manager.getShaderUniform("Refract").set(1.5F)
             manager.getShaderUniform("Refraction").set(refraction.coerceIn(0F, 3F))
-            manager.getShaderUniform("Dispersion").set(1F)
-            manager.getShaderUniform("Fresnel").set(0.65F)
+            manager.getShaderUniform("Dispersion").set(0.02F)
+            manager.getShaderUniform("EdgeHighlight").set(0.08F)
+            manager.getShaderUniform("Specular").set(0.35F)
+            manager.getShaderUniform("Fresnel").set(0.5F)
+            manager.getShaderUniform("Alpha").set(1F)
         }
     }
 

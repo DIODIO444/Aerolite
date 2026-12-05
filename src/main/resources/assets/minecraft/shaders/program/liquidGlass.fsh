@@ -1,13 +1,18 @@
 #version 120
 
 /*
- * Liquid glass composite pass.
+ * Liquid glass composite pass — port of the Async/LiquidGlass model.
  *
  * Runs after the two blurArea passes: DiffuseSampler already holds the blurred screen.
- * Every fragment inside the widget rectangle is bent like a thick glass slab (edge
- * refraction + chromatic dispersion + fresnel rim + glare), everything outside is left
- * untouched. Geometry is expressed in "screen heights" so the maths is resolution
- * independent: 1.0 == the height of the framebuffer.
+ *
+ * Compared to the first version this one builds a real bevel: the distance to the rounded
+ * edge is turned into a height field (a quarter circle of radius `Thickness`), the surface
+ * normal is the gradient of that field, and the refraction offset is derived from the normal
+ * (surface + through-the-slab) instead of a single tan() term. Lighting follows the reference:
+ * inner stroke, rim, inner glow, environment reflection and a few specular lights, biased
+ * towards the top edge.
+ *
+ * Geometry is expressed in framebuffer pixels; `oneTexel` comes from the vanilla blit shader.
  */
 
 uniform sampler2D DiffuseSampler;
@@ -15,82 +20,140 @@ uniform sampler2D DiffuseSampler;
 varying vec2 texCoord;
 varying vec2 oneTexel;
 
-uniform vec4  Rect;       // x, y, width, height (0..1, origin bottom-left)
-uniform float Aspect;     // width / height of the framebuffer
-uniform float Radius;     // corner radius, in screen heights
-uniform float Thickness;  // glass thickness, in screen heights
-uniform float Refract;    // refraction index
-uniform float Refraction; // refraction strength multiplier (0 = flat glass)
-uniform float Dispersion; // chromatic dispersion strength
-uniform float Fresnel;    // rim light strength
-uniform vec4  Tint;       // rgba tint
+uniform vec4  Rect;          // x, y, width, height (pixels, origin bottom-left)
+uniform float Radius;        // corner radius (pixels)
+uniform float Thickness;     // bevel height / slab thickness (pixels)
+uniform float Refract;       // refraction index
+uniform float Refraction;    // refraction strength multiplier
+uniform float Dispersion;    // chromatic dispersion
+uniform float EdgeHighlight;
+uniform float Specular;
+uniform float Fresnel;
+uniform float Alpha;
+uniform vec4  Tint;          // rgba tint
 
-float sdRoundBox(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + vec2(r);
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+float rrSdf(vec2 point, vec2 halfSize, float radius) {
+    vec2 q = abs(point) - halfSize + vec2(radius);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - radius;
+}
+
+float bevelHeight(float distanceInside, float zRadius) {
+    if (distanceInside <= 0.0) {
+        return 0.0;
+    }
+    if (distanceInside >= zRadius) {
+        return zRadius;
+    }
+    return sqrt(distanceInside * (2.0 * zRadius - distanceInside));
+}
+
+vec3 sampleRgb(vec2 uv, vec2 chromaOffset) {
+    vec2 clamped = clamp(uv, vec2(0.0), vec2(1.0));
+    return vec3(
+        texture2D(DiffuseSampler, clamp(uv + chromaOffset, vec2(0.0), vec2(1.0))).r,
+        texture2D(DiffuseSampler, clamped).g,
+        texture2D(DiffuseSampler, clamp(uv - chromaOffset, vec2(0.0), vec2(1.0))).b
+    );
+}
+
+vec3 applyGlassLighting(vec3 color, float sdf, float edge, float depth,
+                        vec3 normal, float topBias) {
+    color *= 1.0 + 0.06 * depth * clamp(Specular + Fresnel, 0.0, 1.0);
+
+    float fres = pow(1.0 - abs(normal.z), 4.0) * Fresnel;
+
+    // Thin bright line right at the border.
+    float innerStroke = smoothstep(-2.5, -1.5, sdf) * (1.0 - smoothstep(-1.0, 0.0, sdf));
+    innerStroke *= (0.4 + 0.6 * topBias);
+
+    float rim = edge * EdgeHighlight * 0.22 * (0.5 + 0.5 * topBias);
+    float innerGlow = smoothstep(5.0, 0.0, -sdf) * EdgeHighlight * 0.15 * (0.5 + 0.5 * topBias);
+    float envRefl = (normal.y * 0.5 + 0.5) * fres * 0.08;
+
+    float totalSpec = 0.0;
+    if (Specular > 0.001) {
+        vec3 viewDir = vec3(0.0, 0.0, 1.0);
+        vec3 light1 = normalize(vec3(0.4, 0.7, 1.0));
+        float spec1 = pow(max(dot(normal, normalize(light1 + viewDir)), 0.0), 90.0);
+        vec3 light2 = normalize(vec3(-0.3, -0.5, 1.0));
+        float spec2 = pow(max(dot(normal, normalize(light2 + viewDir)), 0.0), 50.0) * 0.3;
+        vec3 light3 = normalize(vec3(0.1, 0.3, 1.0));
+        float specBroad = pow(max(dot(normal, light3), 0.0), 6.0) * 0.1;
+        vec3 light4 = normalize(vec3(0.0, 0.9, 0.4));
+        float spec4 = pow(max(dot(normal, normalize(light4 + viewDir)), 0.0), 120.0) * 0.6;
+        totalSpec = (spec1 + spec2 + specBroad + spec4) * Specular;
+    }
+
+    color += vec3(totalSpec);
+    color += vec3(rim + innerGlow);
+    color += vec3(innerStroke * EdgeHighlight * 0.55);
+    color += vec3(envRefl);
+    return mix(color, vec3(1.0), fres * 0.2);
 }
 
 void main() {
-    vec2 halfSize = max(vec2(Rect.z * Aspect, Rect.w) * 0.5, vec2(0.0001));
-    vec2 center = vec2((Rect.x + Rect.z * 0.5) * Aspect, Rect.y + Rect.w * 0.5);
+    vec2 screen = 1.0 / oneTexel;
+    vec2 frag = texCoord * screen;
 
-    vec2 p = vec2(texCoord.x * Aspect, texCoord.y);
-    vec2 pc = p - center;
+    vec2 halfSize = max(Rect.zw * 0.5, vec2(0.5));
+    vec2 localPx = frag - (Rect.xy + halfSize);
 
-    float r = clamp(Radius, 0.0, min(halfSize.x, halfSize.y));
-    float dist = sdRoundBox(pc, halfSize, r);
+    float radius = clamp(Radius, 0.0, min(halfSize.x, halfSize.y));
+    float sdf = rrSdf(localPx, halfSize, radius);
 
-    // One pixel wide antialiasing band; also used as the composite coverage so the rounded
-    // corners are smooth instead of being cut out by a hard stencil mask.
-    float aa = max(oneTexel.y, 0.000001);
-    float coverage = clamp(0.5 - dist / aa, 0.0, 1.0);
-
-    // Outside the widget: draw nothing, the blurred image underneath stays visible.
-    if (coverage <= 0.0) {
+    // One and a half pixel wide coverage, used as the composite alpha so the rounded corners
+    // fade out smoothly instead of being cut by a hard stencil mask.
+    float mask = 1.0 - smoothstep(-1.5, 0.5, sdf);
+    if (mask <= 0.001) {
         gl_FragColor = vec4(0.0);
         return;
     }
 
-    // Outward normal from the SDF gradient (one pixel step).
-    float eps = max(oneTexel.y, 0.000001);
-    vec2 n = vec2(
-        sdRoundBox(pc + vec2(eps, 0.0), halfSize, r) - sdRoundBox(pc - vec2(eps, 0.0), halfSize, r),
-        sdRoundBox(pc + vec2(0.0, eps), halfSize, r) - sdRoundBox(pc - vec2(0.0, eps), halfSize, r)
-    );
-    float nlen = length(n);
-    n = nlen > 1e-6 ? n / nlen : vec2(0.0);
+    float inside = -sdf;
+    float edge = smoothstep(8.0, 0.0, inside);
+    float zRadius = max(Thickness, 1.0);
 
-    float inside = -dist;
-    float thickness = max(Thickness, 0.0001);
+    // Bevel height field -> surface normal.
+    float e = 2.0;
+    float dR = -rrSdf(localPx + vec2(e, 0.0), halfSize, radius);
+    float dL = -rrSdf(localPx - vec2(e, 0.0), halfSize, radius);
+    float dU = -rrSdf(localPx + vec2(0.0, e), halfSize, radius);
+    float dD = -rrSdf(localPx - vec2(0.0, e), halfSize, radius);
+    float hC = bevelHeight(inside, zRadius);
+    vec2 hGrad = vec2(
+        bevelHeight(dR, zRadius) - bevelHeight(dL, zRadius),
+        bevelHeight(dU, zRadius) - bevelHeight(dD, zRadius)
+    ) / (2.0 * e);
+    vec3 normal = normalize(vec3(-hGrad, 1.0));
+    float depth = smoothstep(0.0, zRadius, inside);
 
-    // Refraction through a slab of the given thickness: rays hitting the bevel are bent
-    // towards the edge normal, which is what makes the border look thick and glassy.
-    float xR = clamp(1.0 - inside / thickness, 0.0, 1.0);
-    float thetaI = asin(xR * xR);
-    float thetaT = asin(clamp(sin(thetaI) / max(Refract, 1.0), -1.0, 1.0));
-    float edgeFactor = inside < thickness ? clamp(-tan(thetaT - thetaI), 0.0, 4.0) : 0.0;
+    // Refraction: surface bend plus the light travelling through the slab, pulled towards the
+    // centre as the ray gets deeper.
+    float ior = max(Refract, 1.0);
+    float refrPow = 1.0 - 1.0 / ior;
+    float slab = hC * 2.0;
+    float slabNorm = slab / max(zRadius * 2.0, 1.0);
+    vec2 surfaceRefr = hGrad * refrPow;
+    vec2 throughRefr = surfaceRefr * slabNorm * 0.5;
+    float strength = Refraction * 0.7;
+    vec2 refrPx = (surfaceRefr * 2.0 + throughRefr) * strength * 30.0;
+    vec2 centerDir = -localPx / max(halfSize, vec2(1.0));
+    refrPx += centerDir * strength * 4.0 * depth;
 
-    // Cap the bend so the very edge cannot drag content from far outside the widget (that is
-    // what made the corners look torn apart).
-    float bend = min(edgeFactor * 0.08, 0.02);
-    vec2 offset = -n * bend * Refraction;
+    vec2 pxToUv = vec2(1.0, 1.0) / screen;
+    vec2 refraction = refrPx * pxToUv;
 
-    // Chromatic dispersion: R and B are sampled slightly further/closer than G.
-    vec3 glass;
-    glass.r = texture2D(DiffuseSampler, texCoord + vec2(offset.x / Aspect, offset.y) * (1.0 + 0.02 * Dispersion)).r;
-    glass.g = texture2D(DiffuseSampler, texCoord + vec2(offset.x / Aspect, offset.y)).g;
-    glass.b = texture2D(DiffuseSampler, texCoord + vec2(offset.x / Aspect, offset.y) * (1.0 - 0.02 * Dispersion)).b;
+    float chromaScale = Dispersion * 0.2 * edge;
+    vec2 chromaOffset = normal.xy * chromaScale * pxToUv;
 
-    // Body tint.
-    vec3 col = mix(glass, Tint.rgb, Tint.a * 0.8);
+    vec3 color = sampleRgb(texCoord + refraction, chromaOffset);
 
-    // Fresnel rim: bright band right at the border, fading towards the middle.
-    float fres = pow(clamp(1.0 + dist / max(thickness * 1.5, 0.0001), 0.0, 1.0), 5.0);
-    col = mix(col, mix(vec3(1.0), Tint.rgb, Tint.a * 0.5), fres * Fresnel * 0.7 * nlen);
+    // Tint + a very slight cool cast, like the reference material.
+    color = mix(color, color * vec3(0.92, 0.95, 1.05), Tint.a * 0.8);
+    color = mix(color, Tint.rgb, Tint.a * 0.35);
 
-    // Soft glare just inside the border.
-    float glare = exp(-abs(dist) / 0.006);
-    col = mix(col, mix(glass, Tint.rgb, Tint.a * 0.5), 0.25 * glare * nlen);
+    float topBias = 0.5 + 0.5 * (localPx.y / max(halfSize.y, 1.0));
+    color = applyGlassLighting(color, sdf, edge, depth, normal, topBias);
 
-    gl_FragColor = vec4(col, coverage);
+    gl_FragColor = vec4(color, mask * clamp(Alpha, 0.0, 1.0));
 }
