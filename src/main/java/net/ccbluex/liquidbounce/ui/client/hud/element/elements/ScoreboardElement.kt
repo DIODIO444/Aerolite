@@ -216,16 +216,18 @@ class ScoreboardElement(
                 GL11.glPopMatrix()
             }
             if (bgRoundedValue.get()) {
-                Stencil.write(false)
+                // Drawn directly with an antialiased border instead of stencil + a hard rectangle:
+                // the stencil mask is binary, so its rounded corners were the stair steps that
+                // showed through the glass.
                 GlStateManager.enableBlend()
                 GlStateManager.disableTexture2D()
                 GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
-                RenderUtils.fastRoundedRect(bgLeft, bgTop, bgRight, bgBottom, roundStrength.get())
+                RenderUtils.aaRoundedRect(bgLeft, bgTop, bgRight, bgBottom, roundStrength.get(), backColor)
                 GlStateManager.enableTexture2D()
                 GlStateManager.disableBlend()
-                Stencil.erase(true)
+            } else {
+                Gui.drawRect(bgLeft.toInt(), bgTop.toInt(), bgRight.toInt(), bgBottom.toInt(), backColor)
             }
-            Gui.drawRect(bgLeft.toInt(), bgTop.toInt(), bgRight.toInt(), bgBottom.toInt(), backColor)
                 //    RenderUtils.drawShadow(l1 - 2f, -2f, 5f - (l1 - 2f), maxHeight + fontRenderer.FONT_HEIGHT.toFloat() + 2f)
 
             scoreCollection.forEachIndexed { index, score ->
