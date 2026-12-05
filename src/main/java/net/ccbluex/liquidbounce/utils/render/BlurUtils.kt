@@ -127,7 +127,8 @@ object BlurUtils : MinecraftInstance() {
 
     private fun setValues(
         pipeline: Pipeline, strength: Float, x: Float, y: Float, w: Float, h: Float,
-        width: Float, height: Float, cornerRadius: Float, refraction: Float, force: Boolean = false
+        width: Float, height: Float, scaleFactor: Int, cornerRadius: Float, refraction: Float,
+        force: Boolean = false
     ) {
         if (!force && strength == pipeline.lastStrength && pipeline.lastX == x && pipeline.lastY == y &&
             pipeline.lastW == w && pipeline.lastH == h && pipeline.lastRadius == cornerRadius &&
@@ -146,11 +147,25 @@ object BlurUtils : MinecraftInstance() {
 
         val group = pipeline.group ?: return
 
+        // The blur passes work in framebuffer pixels. The glass style samples further outside the
+        // rectangle (edge refraction), so its blur region is padded to keep sharp, unblurred
+        // pixels from bleeding into the glass.
+        val pad = if (pipeline.style == BlurStyle.LIQUID_GLASS) {
+            (height * 0.12F + strength * 2F).coerceAtMost(height * 0.25F)
+        } else {
+            0F
+        }
+        val factor = scaleFactor.coerceAtLeast(1).toFloat()
+        val blurX = (x - pad) * factor
+        val blurY = (height - y - h - pad) * factor
+        val blurW = (w + pad * 2F) * factor
+        val blurH = (h + pad * 2F) * factor
+
         for (i in 0..1) {
             val manager = group.listShaders[i].shaderManager
             manager.getShaderUniform("Radius").set(strength)
-            manager.getShaderUniform("BlurXY")[x] = height - y - h
-            manager.getShaderUniform("BlurCoord")[w] = h
+            manager.getShaderUniform("BlurXY")[blurX] = blurY
+            manager.getShaderUniform("BlurCoord")[blurW] = blurH
         }
 
         if (pipeline.style == BlurStyle.LIQUID_GLASS) {
@@ -286,7 +301,10 @@ object BlurUtils : MinecraftInstance() {
             return
         }
 
-        setValues(pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(), cornerRadius, refraction)
+        setValues(
+            pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(),
+            scaleFactor, cornerRadius, refraction
+        )
 
         val scissor = beginScissor(x, y, x2 - x, y2 - y, sc, radius)
 
@@ -295,10 +313,16 @@ object BlurUtils : MinecraftInstance() {
             group.loadShaderGroup(mc.timer.renderPartialTicks)
             mc.framebuffer.bindFramebuffer(true)
 
-            Stencil.write(displayClipMask)
-            triggerMethod()
+            // The glass shader writes its own antialiased coverage into the alpha channel, so it
+            // must not be clipped by the hard-edged stencil mask (that mask is what made the
+            // rounded corners look stair-stepped and cut off).
+            if (pipeline.style != BlurStyle.LIQUID_GLASS) {
+                Stencil.write(displayClipMask)
+                triggerMethod()
 
-            Stencil.erase(true)
+                Stencil.erase(true)
+            }
+
             GlStateManager.enableBlend()
             GlStateManager.blendFunc(770, 771)
             GlStateManager.pushMatrix()

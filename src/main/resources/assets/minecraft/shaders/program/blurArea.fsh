@@ -1,58 +1,51 @@
 #version 120
 
+/*
+ * One directional pass of the area blur.
+ *
+ * Only fragments inside the rectangle stored in BlurXY/BlurCoord (pixels, origin bottom-left)
+ * are blurred; everything else is copied straight through, which keeps the two passes cheap for
+ * small HUD regions. The rectangle used to be compared in half-scaled units, so it only lined up
+ * with the requested area when the GUI scale happened to be 2.
+ */
+
 uniform sampler2D DiffuseSampler;
 
 varying vec2 texCoord;
-             varying vec2 oneTexel;
+varying vec2 oneTexel;
 
-             uniform vec2 InSize;
+uniform vec2 BlurDir;
+uniform vec2 BlurXY;
+uniform vec2 BlurCoord;
+uniform float Radius;
 
-             uniform vec2 BlurDir;
-             uniform vec2 BlurXY;
-             uniform vec2 BlurCoord;
-                          uniform float Radius;
+float SCurve(float x) {
+    x = x * 2.0 - 1.0;
+    return -x * abs(x) * 0.5 + x + 0.5;
+}
 
-                          float SCurve (float x) {
-                                                     // ---- by CeeJayDK
-                                                     x = x * 2.0 - 1.0;
-                                                     return -x * abs(x) * 0.5 + x + 0.5;
-                                                 }
+void main() {
+    vec2 px = texCoord / oneTexel;
 
-             vec4 BlurH (sampler2D source, vec2 size, vec2 uv, float radius) {
+    bool inside = px.x >= BlurXY.x && px.y >= BlurXY.y &&
+                  px.x <= BlurXY.x + BlurCoord.x && px.y <= BlurXY.y + BlurCoord.y;
 
-                                                                                 if (uv.x / oneTexel.x >= BlurXY.x * 2 && uv.y / oneTexel.y >= BlurXY.y * 2 && uv.x / oneTexel.x <= (BlurCoord.x + BlurXY.x) * 2 && uv.y / oneTexel.y <= (BlurCoord.y + BlurXY.y) * 2)
-                                                                                     {
-                                                                                         vec4 A = vec4(0.0);
-                                                                                         vec4 C = vec4(0.0);
+    if (!inside) {
+        gl_FragColor = texture2D(DiffuseSampler, texCoord);
+        return;
+    }
 
-                                                                                                float divisor = 0.0;
-                                                                                                                   float weight = 0.0;
+    float radius = max(Radius, 1.0);
+    float radiusMultiplier = 1.0 / radius;
 
-                                                                                                                   float radiusMultiplier = 1.0 / radius;
+    vec4 sum = vec4(0.0);
+    float divisor = 0.0;
 
-                                                                                                                                                // Hardcoded for radius 20 (normally we input the radius
-                                                                                                                                                // in there), needs to be literal here
+    for (float x = -radius; x <= radius; x += 1.0) {
+        float weight = SCurve(1.0 - (abs(x) * radiusMultiplier));
+        sum += texture2D(DiffuseSampler, texCoord + vec2(x * oneTexel.x, x * oneTexel.y) * BlurDir) * weight;
+        divisor += weight;
+    }
 
-                                                                                                                                                for (float x = -radius; x <= radius; x++)
-                                                                                             {
-                                                                                                 A = texture2D(source, uv + vec2(x * size) * BlurDir);
-
-                                                                                                                                 weight = SCurve(1.0 - (abs(x) * radiusMultiplier));
-
-                                                                                                                                                                 C += A * weight;
-
-                                                                                                 divisor += weight;
-                                                                                         }
-
-                                                                                         return vec4(C.r / divisor, C.g / divisor, C.b / divisor, 1.0);
-                                                                                 }
-
-                                                                                 return texture2D(source, uv);
-                                                                             }
-
-             void main() {
-                             if (texCoord.x / oneTexel.x >= (BlurXY.x * 2) - (Radius * 2) && texCoord.y / oneTexel.y >= (BlurXY.y * 2) - (Radius * 2) && texCoord.x / oneTexel.x <= ((BlurCoord.x + BlurXY.x) * 2) + (Radius * 2) && texCoord.y / oneTexel.y <= ((BlurCoord.y + BlurXY.y) * 2) + (Radius * 2)) {
-                                                                                                                                                                                                                                                                                                                   vec4 blurred = BlurH(DiffuseSampler, oneTexel, texCoord, Radius);
-                                                                                                                                                                                                                                                                                                                                                                          gl_FragColor = blurred;
-                                                                                                                                                                                                                                                                                                               } // might improve performance
-                         }
+    gl_FragColor = vec4(sum.rgb / max(divisor, 0.0001), 1.0);
+}

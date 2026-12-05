@@ -40,9 +40,14 @@ void main() {
     float r = clamp(Radius, 0.0, min(halfSize.x, halfSize.y));
     float dist = sdRoundBox(pc, halfSize, r);
 
-    // Outside the widget: keep the plain blurred image.
-    if (dist > oneTexel.y) {
-        gl_FragColor = texture2D(DiffuseSampler, texCoord);
+    // One pixel wide antialiasing band; also used as the composite coverage so the rounded
+    // corners are smooth instead of being cut out by a hard stencil mask.
+    float aa = max(oneTexel.y, 0.000001);
+    float coverage = clamp(0.5 - dist / aa, 0.0, 1.0);
+
+    // Outside the widget: draw nothing, the blurred image underneath stays visible.
+    if (coverage <= 0.0) {
+        gl_FragColor = vec4(0.0);
         return;
     }
 
@@ -65,7 +70,10 @@ void main() {
     float thetaT = asin(clamp(sin(thetaI) / max(Refract, 1.0), -1.0, 1.0));
     float edgeFactor = inside < thickness ? clamp(-tan(thetaT - thetaI), 0.0, 4.0) : 0.0;
 
-    vec2 offset = -n * edgeFactor * 0.08 * Refraction;
+    // Cap the bend so the very edge cannot drag content from far outside the widget (that is
+    // what made the corners look torn apart).
+    float bend = min(edgeFactor * 0.08, 0.02);
+    vec2 offset = -n * bend * Refraction;
 
     // Chromatic dispersion: R and B are sampled slightly further/closer than G.
     vec3 glass;
@@ -81,8 +89,8 @@ void main() {
     col = mix(col, mix(vec3(1.0), Tint.rgb, Tint.a * 0.5), fres * Fresnel * 0.7 * nlen);
 
     // Soft glare just inside the border.
-    float glare = exp(-abs(dist) / 0.012);
+    float glare = exp(-abs(dist) / 0.006);
     col = mix(col, mix(glass, Tint.rgb, Tint.a * 0.5), 0.25 * glare * nlen);
 
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(col, coverage);
 }
