@@ -371,6 +371,13 @@ class GameFontRenderer(
 
     companion object {
         /**
+         * [drawString] moves the text up by 2.5px to compensate for the AWT baseline. Layouts that
+         * were written for the vanilla font (which draws at the given y) add this back so the text
+         * ends up centred in a button instead of sitting slightly high.
+         */
+        const val TEXT_BASELINE_FIX = 2F
+
+        /**
          * Map '0'..'9' => 0..9, 'a'..'f' => 10..15, 'k'..'o' => 16..20, 'r' => 21
          */
         /** Aerolite alias used by the ESP2D name tag renderer. */

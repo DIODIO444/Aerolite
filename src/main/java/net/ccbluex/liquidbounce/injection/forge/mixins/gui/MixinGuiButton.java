@@ -6,6 +6,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.gui;
 
 import net.ccbluex.liquidbounce.ui.font.Fonts;
+import net.ccbluex.liquidbounce.ui.font.GameFontRenderer;
 import net.ccbluex.liquidbounce.utils.render.RenderUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.*;
@@ -106,9 +107,11 @@ public abstract class MixinGuiButton extends Gui {
         mouseDragged(mc, mouseX, mouseY);
 
         final FontRenderer fontRenderer = Fonts.fontRegular35;
+        // GameFontRenderer#drawString shifts the text up by 2.5px internally, so the vanilla
+        // (height - 8) / 2 baseline leaves the label visibly above the centre of the plate.
         fontRenderer.drawStringWithShadow(displayString,
                 xPosition + width / 2F - fontRenderer.getStringWidth(displayString) / 2F,
-                yPosition + (height - 8) / 2F,
+                yPosition + (height - 8) / 2F + GameFontRenderer.TEXT_BASELINE_FIX,
                 enabled ? 0xFFFFFF : 0xA0A0A0);
 
         resetColor();

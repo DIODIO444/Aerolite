@@ -7,6 +7,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.gui;
 
 import net.ccbluex.liquidbounce.ui.font.Fonts;
+import net.ccbluex.liquidbounce.ui.font.GameFontRenderer;
 import net.ccbluex.liquidbounce.utils.render.RenderUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -82,9 +83,12 @@ public abstract class MixinGuiButtonExt extends GuiButton {
         mouseDragged(mc, mouseX, mouseY);
 
         final FontRenderer fontRenderer = mc.getLanguageManager().isCurrentLocaleUnicode() ? mc.fontRendererObj : Fonts.fontRegular35;
+        // Only the custom font needs the extra offset: it shifts text up internally, the vanilla
+        // font renderer does not.
+        final float textOffset = fontRenderer instanceof GameFontRenderer ? GameFontRenderer.TEXT_BASELINE_FIX : 0F;
         fontRenderer.drawStringWithShadow(displayString,
                 xPosition + width / 2F - fontRenderer.getStringWidth(displayString) / 2F,
-                yPosition + (height - 8) / 2F,
+                yPosition + (height - 8) / 2F + textOffset,
                 enabled ? 0xFFFFFF : 0xA0A0A0);
 
         resetColor();
