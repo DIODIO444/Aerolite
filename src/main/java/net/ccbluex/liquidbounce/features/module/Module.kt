@@ -14,6 +14,7 @@ import net.ccbluex.liquidbounce.config.Value
 import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.Listenable
 import net.ccbluex.liquidbounce.features.module.modules.misc.GameDetector
+import net.ccbluex.liquidbounce.features.module.modules.render.WaterMark
 import net.ccbluex.liquidbounce.file.FileManager.modulesConfig
 import net.ccbluex.liquidbounce.file.FileManager.saveConfig
 import net.ccbluex.liquidbounce.file.FileManager.valuesConfig
@@ -208,6 +209,15 @@ open class Module @JvmOverloads constructor(
                     LiquidBounce.hud.addNotification(
                         Notification(title, description, severityType = state.second)
                     )
+
+                    // Lyasim-style toggle notification shown inside the WaterMark pill.
+                    if (WaterMark.state) {
+                        WaterMark.showToggleNotification(
+                            "Module Toggled",
+                            "${getName()} has been ${if (value) "§aEnabled" else "§cDisabled"}§f!",
+                            value, 930L, getName()
+                        )
+                    }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }

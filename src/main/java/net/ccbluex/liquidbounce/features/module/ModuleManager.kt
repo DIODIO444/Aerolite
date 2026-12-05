@@ -247,7 +247,8 @@ object ModuleManager : Listenable, Collection<Module> by MODULE_REGISTRY {
             SilentHotbarModule,
             ClickRecorder,
             ChineseHat,
-            SnakeGame
+            SnakeGame,
+            WaterMark
         )
 
         registerModules(modules = modules)
