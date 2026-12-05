@@ -386,8 +386,11 @@ public final class RenderUtils extends MinecraftInstance {
             GlStateManager.enableBlend();
             GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
-            for (int i = 2; i >= 1; i--) {
-                int alpha = (int) (baseAlpha * (i == 2 ? 0.18F : 0.42F));
+            // Four one-pixel rings with a smooth alpha ramp; two rings still left a visible step
+            // between the last ring and the solid body.
+            final float[] ramp = { 0.08F, 0.18F, 0.34F, 0.58F };
+            for (int i = ramp.length; i >= 1; i--) {
+                int alpha = (int) (baseAlpha * ramp[i - 1]);
                 fastRoundedRect(xStart - i, yStart - i, xEnd + i, yEnd + i, r + i,
                         (alpha << 24) | (color & 0xFFFFFF));
             }

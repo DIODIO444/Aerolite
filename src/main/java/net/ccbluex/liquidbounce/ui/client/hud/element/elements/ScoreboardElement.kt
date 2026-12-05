@@ -196,8 +196,14 @@ class ScoreboardElement(
                 })
                 GL11.glPopMatrix()
             }
+            val blurStyle = BlurUtils.BlurStyle.fromName(blurStyle2.get())
+            // With liquid glass the panel body is painted by the shader itself, so it shares the
+            // exact antialiased SDF edge instead of being a polygon drawn on top of it.
+            val glassBody = blurValue2.get() && blurStyle == BlurUtils.BlurStyle.LIQUID_GLASS &&
+                    BlurUtils.canUseGlass()
+            val bodyColor = if (glassBody) backColor else 0
+
             if (blurValue2.get()) {
-                val blurStyle = BlurUtils.BlurStyle.fromName(blurStyle2.get())
                 val refraction = blurRefract2.get() / 100F
                 GL11.glPushMatrix()
                 GL11.glTranslated(-renderX, -renderY, 0.0)
@@ -205,28 +211,29 @@ class ScoreboardElement(
                     BlurUtils.blurAreaRounded(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        roundStrength.get(), blurStrength.get(), blurStyle, refraction
+                        roundStrength.get(), blurStrength.get(), blurStyle, refraction, bodyColor
                     )
                 else
                     BlurUtils.blurArea(
                         (renderX + bgLeft * scale).toFloat(), (renderY + bgTop * scale).toFloat(),
                         (renderX + bgRight * scale).toFloat(), (renderY + bgBottom * scale).toFloat(),
-                        blurStrength.get(), blurStyle, refraction
+                        blurStrength.get(), blurStyle, refraction, bodyColor
                     )
                 GL11.glPopMatrix()
             }
-            if (bgRoundedValue.get()) {
-                // Drawn directly with an antialiased border instead of stencil + a hard rectangle:
-                // the stencil mask is binary, so its rounded corners were the stair steps that
-                // showed through the glass.
-                GlStateManager.enableBlend()
-                GlStateManager.disableTexture2D()
-                GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
-                RenderUtils.aaRoundedRect(bgLeft, bgTop, bgRight, bgBottom, roundStrength.get(), backColor)
-                GlStateManager.enableTexture2D()
-                GlStateManager.disableBlend()
-            } else {
-                Gui.drawRect(bgLeft.toInt(), bgTop.toInt(), bgRight.toInt(), bgBottom.toInt(), backColor)
+            if (!glassBody) {
+                if (bgRoundedValue.get()) {
+                    // Drawn directly with a feathered border instead of stencil + a hard
+                    // rectangle: the stencil mask is binary, so its corners were stair steps.
+                    GlStateManager.enableBlend()
+                    GlStateManager.disableTexture2D()
+                    GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
+                    RenderUtils.aaRoundedRect(bgLeft, bgTop, bgRight, bgBottom, roundStrength.get(), backColor)
+                    GlStateManager.enableTexture2D()
+                    GlStateManager.disableBlend()
+                } else {
+                    Gui.drawRect(bgLeft.toInt(), bgTop.toInt(), bgRight.toInt(), bgBottom.toInt(), backColor)
+                }
             }
                 //    RenderUtils.drawShadow(l1 - 2f, -2f, 5f - (l1 - 2f), maxHeight + fontRenderer.FONT_HEIGHT.toFloat() + 2f)
 

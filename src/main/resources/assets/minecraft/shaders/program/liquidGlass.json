@@ -24,6 +24,7 @@
         { "name": "Specular",       "type": "float",     "count": 1,  "values": [ 0.0 ] },
         { "name": "Fresnel",        "type": "float",     "count": 1,  "values": [ 0.5 ] },
         { "name": "Alpha",          "type": "float",     "count": 1,  "values": [ 1.0 ] },
-        { "name": "Tint",           "type": "float",     "count": 4,  "values": [ 1.0, 1.0, 1.0, 0.05 ] }
+        { "name": "Tint",           "type": "float",     "count": 4,  "values": [ 1.0, 1.0, 1.0, 0.05 ] },
+        { "name": "BgColor",        "type": "float",     "count": 4,  "values": [ 0.0, 0.0, 0.0, 0.0 ] }
     ]
 }

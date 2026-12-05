@@ -67,6 +67,7 @@ object BlurUtils : MinecraftInstance() {
         var lastStrength = Float.NaN
         var lastRadius = Float.NaN
         var lastRefraction = Float.NaN
+        var lastBgColor = Int.MIN_VALUE
     }
 
     private val pipelines = HashMap<BlurStyle, Pipeline>()
@@ -123,16 +124,17 @@ object BlurUtils : MinecraftInstance() {
         pipeline.lastStrength = Float.NaN
         pipeline.lastRadius = Float.NaN
         pipeline.lastRefraction = Float.NaN
+        pipeline.lastBgColor = Int.MIN_VALUE
     }
 
     private fun setValues(
         pipeline: Pipeline, strength: Float, x: Float, y: Float, w: Float, h: Float,
         width: Float, height: Float, scaleFactor: Int, cornerRadius: Float, refraction: Float,
-        force: Boolean = false
+        bgColor: Int, force: Boolean = false
     ) {
         if (!force && strength == pipeline.lastStrength && pipeline.lastX == x && pipeline.lastY == y &&
             pipeline.lastW == w && pipeline.lastH == h && pipeline.lastRadius == cornerRadius &&
-            pipeline.lastRefraction == refraction
+            pipeline.lastRefraction == refraction && pipeline.lastBgColor == bgColor
         ) {
             return
         }
@@ -144,6 +146,7 @@ object BlurUtils : MinecraftInstance() {
         pipeline.lastH = h
         pipeline.lastRadius = cornerRadius
         pipeline.lastRefraction = refraction
+        pipeline.lastBgColor = bgColor
 
         val group = pipeline.group ?: return
 
@@ -187,7 +190,25 @@ object BlurUtils : MinecraftInstance() {
             manager.getShaderUniform("Specular").set(0.35F)
             manager.getShaderUniform("Fresnel").set(0.5F)
             manager.getShaderUniform("Alpha").set(1F)
+            manager.getShaderUniform("BgColor").set(
+                ((bgColor shr 16) and 0xFF) / 255F,
+                ((bgColor shr 8) and 0xFF) / 255F,
+                (bgColor and 0xFF) / 255F,
+                (((bgColor ushr 24) and 0xFF) / 255F).coerceIn(0F, 1F)
+            )
         }
+    }
+
+    /**
+     * True when the liquid glass pipeline can actually be used, i.e. the caller may paint its
+     * panel through the shader instead of drawing a separate (aliased) polygon on top.
+     */
+    fun canUseGlass(): Boolean {
+        if (!OpenGlHelper.isFramebufferEnabled()) {
+            return false
+        }
+
+        return obtainGroup(pipelineFor(BlurStyle.LIQUID_GLASS)) != null
     }
 
     fun sizeHasChanged(scaleFactor: Int, width: Int, height: Int): Boolean {
@@ -263,7 +284,7 @@ object BlurUtils : MinecraftInstance() {
     private fun blur(
         posX: Float, posY: Float, posXEnd: Float, posYEnd: Float, blurStrength: Float,
         displayClipMask: Boolean, blurStyle: BlurStyle, cornerRadius: Float, refraction: Float,
-        triggerMethod: () -> Unit
+        bgColor: Int, triggerMethod: () -> Unit
     ) {
         if (!OpenGlHelper.isFramebufferEnabled()) {
             return
@@ -304,7 +325,7 @@ object BlurUtils : MinecraftInstance() {
 
         setValues(
             pipeline, radius, x, y, x2 - x, y2 - y, width.toFloat(), height.toFloat(),
-            scaleFactor, cornerRadius, refraction
+            scaleFactor, cornerRadius, refraction, bgColor
         )
 
         val scissor = beginScissor(x, y, x2 - x, y2 - y, sc, radius)
@@ -366,9 +387,9 @@ object BlurUtils : MinecraftInstance() {
     @JvmOverloads
     fun blurArea(
         x: Float, y: Float, x2: Float, y2: Float, blurStrength: Float,
-        blurStyle: BlurStyle = style, refraction: Float = 1F
+        blurStyle: BlurStyle = style, refraction: Float = 1F, bgColor: Int = 0
     ) =
-        blur(x, y, x2, y2, blurStrength, false, blurStyle, 0F, refraction) {
+        blur(x, y, x2, y2, blurStrength, false, blurStyle, 0F, refraction, bgColor) {
             GlStateManager.enableBlend()
             GlStateManager.disableTexture2D()
             GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
@@ -381,8 +402,8 @@ object BlurUtils : MinecraftInstance() {
     @JvmOverloads
     fun blurAreaRounded(
         x: Float, y: Float, x2: Float, y2: Float, rad: Float, blurStrength: Float,
-        blurStyle: BlurStyle = style, refraction: Float = 1F
-    ) = blur(x, y, x2, y2, blurStrength, false, blurStyle, rad, refraction) {
+        blurStyle: BlurStyle = style, refraction: Float = 1F, bgColor: Int = 0
+    ) = blur(x, y, x2, y2, blurStrength, false, blurStyle, rad, refraction, bgColor) {
         GlStateManager.enableBlend()
         GlStateManager.disableTexture2D()
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)

@@ -31,6 +31,7 @@ uniform float Specular;
 uniform float Fresnel;
 uniform float Alpha;
 uniform vec4  Tint;          // rgba tint
+uniform vec4  BgColor;       // panel colour painted inside the glass (rgba)
 
 float rrSdf(vec2 point, vec2 halfSize, float radius) {
     vec2 q = abs(point) - halfSize + vec2(radius);
@@ -152,6 +153,10 @@ void main() {
     // Tint + a very slight cool cast, like the reference material.
     color = mix(color, color * vec3(0.92, 0.95, 1.05), Tint.a * 0.8);
     color = mix(color, Tint.rgb, Tint.a * 0.35);
+
+    // The panel body is painted here instead of on top of the glass, so it shares the exact same
+    // antialiased SDF edge (a separate polygon could never line up pixel for pixel).
+    color = mix(color, BgColor.rgb, BgColor.a);
 
     float topBias = 0.5 + 0.5 * (localPx.y / max(halfSize.y, 1.0));
     color = applyGlassLighting(color, sdf, edge, depth, normal, topBias);
