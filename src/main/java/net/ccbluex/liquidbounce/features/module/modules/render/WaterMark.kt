@@ -24,7 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 import kotlin.math.pow
 
-object WaterMark : Module("Watermark", Category.RENDER) {
+object WaterMark : Module("WaterMark", Category.RENDER) {
 
     private val clientName by text("Client-Name", "Aerolite")
     private val animationSpeed by float("Animation-Speed", 0.45F, 0.05F..1F)
